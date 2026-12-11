@@ -1,0 +1,7 @@
+<include>
+  <extension name="public-inbound-hello">
+    <condition field="destination_number" expression="^7001$">
+      <action application="transfer" data="7001 XML default"/>
+    </condition>
+  </extension>
+</include>

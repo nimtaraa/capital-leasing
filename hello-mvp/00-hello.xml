@@ -1,0 +1,10 @@
+<include>
+  <extension name="capital-leasing-hello">
+    <condition field="destination_number" expression="^7001$">
+      <action application="answer"/>
+      <action application="sleep" data="300"/>
+      <action application="playback" data="$${sounds_dir}/hello.wav"/>
+      <action application="hangup" data="NORMAL_CLEARING"/>
+    </condition>
+  </extension>
+</include>
