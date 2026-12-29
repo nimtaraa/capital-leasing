@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Capital Leasing · Text test</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f6f5;color:#123631;font:16px/1.55 system-ui;margin:0}
+main{max-width:760px;margin:auto;padding:5vh 20px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font-size:28px;margin:6px 0}small,p{color:#49635e}form,article{background:white;border:1px solid #d6e1de;padding:20px;border-radius:14px;margin:16px 0}
+button,input,textarea,select{font:inherit;border:1px solid #afc4be;border-radius:8px;padding:9px;background:white;color:inherit}
+button{cursor:pointer;font-size:14px}button:hover{background:#e4f3ec}button:disabled{opacity:.6}
+textarea,input{display:block;width:100%;margin:5px 0 14px}textarea{resize:vertical}
+button[type=submit]{background:#006452;color:white;padding:11px 22px}article{overflow-wrap:anywhere}article p{color:#123631;font-size:18px}
+label{font-size:14px;font-weight:600}#examples button{margin:3px}strong{color:#006452}.fail{color:#a43a23}
+</style>
+<main><header><div><small>CAPITAL LEASING / SINHALA</small><h1>Test a conversation</h1></div>
+<button id="reset">New conversation</button></header>
+<p>Try a sample or type your own question. General questions go to Gemini when configured. Use fictional details.</p>
+<details><summary>Officer simulation and knowledge review</summary>
+<p>Use only on localhost or HTTPS. Transfers on this page are simulated.</p>
+<label>Admin key<input id="key" type="password" autocomplete="off"></label>
+<div class="row" id="controls"></div>
+<label>Search approved content<input id="search"></label><button id="find">Search</button>
+<label>Document ID<input id="doc" type="number" min="1"></label>
+<button id="preview">Preview</button> <button id="reject">Reject</button>
+<pre id="output" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<label>Reviewer<input id="reviewer"></label><label>Category<input id="category"></label>
+<label>Approved summary only<textarea id="approved"></textarea></label>
+<label>Expiry in local time<input type="datetime-local" id="expiry"></label>
+<label>Verified branch records as JSON<textarea id="branches">[]</textarea></label>
+<label><input style="display:inline;width:auto" type="checkbox" id="checked"> I checked dates, fees, terms and conflicts</label>
+<button id="approve">Approve and embed</button></details>
+<div id="examples"></div>
+<form><label for="question">Caller message</label><textarea id="question" rows="2" required maxlength="1000" placeholder="කාර්යාලය දැන් විවෘතද?"></textarea>
+<label for="expected">Expected reply (optional, exact match)</label><input id="expected" lang="si">
+<div class="row"><select aria-label="Expected flow" id="flow"><option value="">Any flow</option></select><button type="submit">Test message</button></div></form>
+<div role="status" id="status"></div><section id="results"></section></main>
+<script>
+const el=id=>document.getElementById(id), form=document.querySelector('form');
+let session=crypto.randomUUID();
+const headers=()=>({'Content-Type':'application/json','X-Admin-Key':el('key').value});
+let previewId=null;
+async function admin(path,method='GET',body){
+ const out=el('output');out.textContent='Working…';
+ try{
+ const r=await fetch('/admin/knowledge/'+path,{method,headers:headers(),body:JSON.stringify(body)});
+ const data=await r.json();out.textContent=JSON.stringify(data,null,2);
+ if(r.ok&&method==='GET'&&path.startsWith('documents/')){
+ previewId=data.id;el('category').value=data.category;el('approved').value='';el('checked').checked=false;el('branches').value='[]'
+ }
+ }catch{out.textContent='Request failed. Check database and provider setup.'}
+}
+for(const path of ['documents','jobs','stats','sources','ingest','refresh','reindex']){
+ const b=document.createElement('button');b.textContent=path;b.onclick=()=>admin(path,['ingest','refresh','reindex'].includes(path)?'POST':'GET');el('controls').append(b)
+}
+el('find').onclick=()=>admin('search','POST',{query:el('search').value});
+el('preview').onclick=()=>admin('documents/'+Number(el('doc').value));
+el('reject').onclick=()=>{if(confirm('Reject this document?')) admin('documents/'+Number(el('doc').value)+'/reject','POST')};
+el('approve').onclick=()=>{
+ if(!previewId||previewId!==Number(el('doc').value)||!el('checked').checked)return alert('Preview and verify the document first.');
+ try{admin('documents/'+previewId+'/approve','POST',{reviewer:el('reviewer').value,category:el('category').value,
+ approved_text:el('approved').value,branches:JSON.parse(el('branches').value),expires:new Date(el('expiry').value).toISOString(),conflicts_checked:true})}
+ catch{alert('Check expiry and branch JSON.')}
+};
+const samples=[
+ ['greeting','ආයුබෝවන්'],['office_status','කාර්යාලය දැන් විවෘතද?'],
+ ['lease_balance','මගේ ලීසිං ශේෂය කීයද?'],['transfer','මට නිලධාරියෙකුට කතා කරන්න ඕනේ'],
+ ['leasing','ලීසිං ගන්න අවශ්‍ය ලියකියවිලි මොනවාද?'],['goodbye','සුබ දවසක්']];
+for(const [flow,text] of samples){
+ const label=flow.replace('_',' ');
+ el('flow').add(new Option(label,flow));
+ const b=document.createElement('button'); b.textContent=label;
+ b.onclick=()=>{el('question').value=text;el('flow').value=flow;el('expected').value='';el('question').focus()};
+ el('examples').append(b);
+}
+function busy(value){document.querySelectorAll('button,textarea,input,select').forEach(n=>n.disabled=value)}
+el('reset').onclick=async()=>{
+ busy(true);
+ try{const r=await fetch('/calls/text/'+session,{method:'DELETE'});if(!r.ok)throw Error();
+ session=crypto.randomUUID();form.reset();el('results').replaceChildren();el('status').textContent='Conversation cleared.'}
+ catch{el('status').textContent='Could not clear the session. Try again.'}finally{busy(false)}
+};
+form.onsubmit=async e=>{
+ e.preventDefault();const text=el('question').value.trim(), flow=el('flow').value, expected=el('expected').value.trim();
+ if(!text)return;
+ busy(true);el('status').textContent='Checking…';
+ try{
+ const r=await fetch(el('key').value?'/agent/chat':'/calls/text',{method:'POST',headers:headers(),body:JSON.stringify({session,text})});
+ if(!r.ok)throw Error('Request failed ('+r.status+')');
+ const a=await r.json(), card=document.createElement('article');
+ function line(tag,value,fail=false){const n=document.createElement(tag);n.textContent=value;if(fail)n.className='fail';card.append(n)}
+ line('small','Caller · '+text);line('h3',a.flow+' · '+a.source);
+ line('p',a.reply||'No reply');if(a.actions)line('small',JSON.stringify({product:a.selected_product,tools:a.tool_calls,actions:a.actions,sources:a.sources,timings:a.timings,usage:a.usage}));
+ if(flow)line('strong',a.flow===flow?'Flow matches. ':'Flow mismatch. Expected '+flow+'. ',a.flow!==flow);
+ if(expected)line('div',expected===a.reply?'Reply matches exactly.':'Reply mismatch. Expected '+expected,expected!==a.reply);
+ else line('div','Reply accuracy needs review.');
+ if(a.source==='gemini_unconfigured')line('div','Set GEMINI_API_KEY and GEMINI_MODEL in backend/.env and restart.',true);
+ el('results').prepend(card);form.reset();el('status').textContent='Latest result first. History continues until you start a new conversation.';
+ }catch(err){el('status').textContent=err.message}finally{busy(false);el('question').focus()}
+};
+</script></html>

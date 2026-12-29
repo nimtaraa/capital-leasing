@@ -20,3 +20,4 @@ class Message:
 class TurnResult:
     status: TurnStatus
     audio_path: Path | None = None
+    actions: tuple = ()

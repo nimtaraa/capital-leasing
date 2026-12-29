@@ -4,6 +4,10 @@ Small, turn-based FastAPI backend for the existing Debian FreeSWITCH + MicroSIP 
 The files in `hello-mvp/` are preserved. Run Python on the same Debian machine as
 FreeSWITCH so both processes can access the recording and reply WAV paths.
 
+## Knowledge and officer handoff
+
+[Setup checklist and operations](backend/SETUP.md) covers the optional PostgreSQL and pgvector service, review workflow, Sinhala evaluation, protected API, and FreeSWITCH bridge. Leave both feature flags off for the existing local flow.
+
 ## Structure
 
 - `backend/app/api/controllers/`: HTTP endpoints only.
@@ -21,6 +25,24 @@ FreeSWITCH so both processes can access the recording and reply WAV paths.
 vendors means adding a provider and changing this wiring. Providers return plain
 strings/bytes, not vendor SDK objects. The speech provider returns WAV bytes;
 the audio cache owns conversion and paths. No ORM or AI framework is required.
+
+## Try a typed conversation first
+
+Run the backend from the backend directory. On Windows with the installed virtual environment use
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/test and choose a sample or type Sinhala. Select the expected
+flow and optionally paste an approved reply for exact comparison. A matching flow alone
+does not establish factual accuracy. New conversation clears the manual history.
+The page posts JSON to `/calls/text` with `session` and `text`. Manual sessions have
+separate IDs from phone calls. Both use the same rules and answer validation.
+With both new features disabled, the first matching rule wins. Greeting, goodbye, office status, transfer and balance
+requests have limited phrase coverage. Transfer and balance return an unavailable
+message without taking action. Other messages use Gemini if configured. No audio
+or phone connection is required. Office status uses the configured schedule only.
 
 ## Debian setup
 
@@ -58,7 +80,7 @@ for private recordings. Generated WAV files use mode 0644.
 Warmup prints cached audio paths. Use the greeting path in your existing Lua script.
 If speech/Gemini fails or the turn times out, a previously generated fallback is
 returned. Without that cached file, `/turn` returns `EMPTY`, preserving the current
-Lua two-miss behavior. This version does not automatically transfer calls.
+Lua two-miss behavior. The legacy endpoint never initiates transfers.
 
 The API is intended for localhost only and does not implement authentication.
 Keep it bound to loopback; do not expose demo or call APIs publicly.
@@ -115,7 +137,7 @@ not transcripts, account details, provider bodies, or API keys.
 
 ## Current limits / next steps
 
-- No streaming, keypad collection, model tool calling, transfer, or hangup actions.
+- Streaming, keypad collection and model-triggered hangup remain out of scope.
 - No daily quota polling or backup speech provider. Speech calls share a local
   20 requests/minute and two concurrent-request limit; 429/503 honor Retry-After
   within the total turn deadline. Other applications using the same key share the

@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,6 +22,7 @@ class AudioCache:
     async def render(self, text: str) -> Path:
         path = self.path_for(text)
         async with self._lock:
+            logging.info('audio_cache_hit=%s',path.is_file())
             if path.is_file():
                 return path
             self.directory.mkdir(parents=True, exist_ok=True)

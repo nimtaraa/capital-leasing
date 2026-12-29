@@ -39,7 +39,7 @@ def write_wav(path: Path, frames: int = 8000, rate: int = 8000):
 
 
 class FakeSpeech:
-    text = 'ආයුබෝවන්'
+    text = 'ලීසිං ගැන විස්තර කියන්න'
     failure = False
 
     async def listen(self, path):
@@ -157,6 +157,28 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*(self.calls.process_turn('one', str(self.recording)) for _ in range(2)))
         self.assertEqual([len(history) for history in self.brain.histories], [0, 2])
         self.assertEqual(self.calls._locks, {})
+
+    def test_manual_flows_and_phone_parity(self):
+        with TestClient(create_app(self.settings, self.services)) as client:
+            self.assertEqual(client.get('/test').status_code, 200)
+            for text, flow in [('ආයුබෝවන්', 'greeting'), ('කාර්යාලය දැන් විවෘතද?', 'office_status'),
+                               ('මගේ ලීසිං ශේෂය කීයද?', 'lease_balance'),
+                               ('මට නිලධාරියෙකුට කතා කරන්න ඕනේ', 'transfer'),
+                               ('සුබ දවසක්', 'goodbye')]:
+                answer = client.post('/calls/text', json={'session':'one', 'text':text}).json()
+                self.assertEqual(answer['flow'], flow)
+                self.assertNotEqual(answer['reply'], FALLBACK)
+                self.assertFalse(self.audio.rendered)
+            self.assertEqual(self.brain.histories, [])
+            self.assertEqual(self.history.history('one'), [])
+            self.assertEqual(client.delete('/calls/text/one').status_code, 204)
+            self.speech.text = 'කාර්යාලය දැන් විවෘතද?'
+            answer = client.post('/calls/text', json={'session':'one', 'text':self.speech.text}).json()
+            self.assertEqual(answer['source'], 'hours_unconfigured')
+            client.post('/turn', data={'uuid':'one', 'file':str(self.recording)})
+            self.assertEqual(self.audio.rendered, [answer['reply']])
+            client.post('/calls/text', json={'session':'one','text':'ලීසිං ගන්න අවශ්‍ය ලියකියවිලි මොනවාද?'})
+            self.assertEqual(len(self.brain.histories[-1]), 2)
 
     def test_http_legacy_and_json_contracts(self):
         with TestClient(create_app(self.settings, self.services)) as client:
