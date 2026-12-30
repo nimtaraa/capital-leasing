@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     embedding_model: str = 'gemini-embedding-2'
     embedding_dimension: int = Field(768, ge=768, le=768)
     knowledge_enabled: bool = False
+    knowledge_expiry_days: int = Field(365, ge=1, le=1825)
+    knowledge_sensitive_days: int = Field(7, ge=1, le=7)
+    knowledge_reviewer: str = Field('Admin', min_length=2, max_length=80)
     knowledge_top_k: int = Field(5, ge=1, le=15)
     knowledge_min_score: float = Field(0.65, ge=0, le=1)
     knowledge_chunk_size: int = Field(400, ge=100, le=800)

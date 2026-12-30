@@ -27,7 +27,9 @@ def preview_app(knowledge):
 
     @app.get('/test', response_class=HTMLResponse)
     def page():
-        return PAGE.read_text(encoding='utf8').replace(
+        template = PAGE.read_text(encoding='utf8')
+        page = template.split('<!-- admin-start -->')[0] + template.split('<!-- admin-end -->')[1]
+        return page.replace(
             '<main>',
             '<style>details{display:none}</style><main>'
             '<strong>Development only · Unverified website content · No live transfers</strong>',

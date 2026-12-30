@@ -3,6 +3,7 @@ import re
 import time
 import uuid
 
+from app.knowledge.topics import product_for
 from app.services.routing import Decision, route
 from app.tools.registry import Executor
 
@@ -10,18 +11,23 @@ ASK = 'වැඩි විස්තර සඳහා අපේ නිලධාර
 WAIT = 'හරි, කරුණාකර මොහොතක් රැඳී සිටින්න.'
 UNAVAILABLE = 'මේ මොහොතේ නිලධාරියෙකුට සම්බන්ධ කරන්න බැහැ. කරුණාකර පසුව අමතන්න.'
 NO_INFO = 'සමාවෙන්න, ඒ තොරතුරු මට තහවුරු කරන්න බැහැ.'
+CLARIFY = 'ඔබට දැනගන්න අවශ්‍ය කුමන සේවාව ගැනද?'
+TRY_AGAIN = 'සමාවෙන්න, මේ මොහොතේ තොරතුරු පරීක්ෂා කරන්න බැහැ. කරුණාකර නැවත උත්සාහ කරන්න.'
 YES = r'ඔව්|හා|හරි|සම්බන්ධ කරන්න|කැමතියි|yes|ok|okay'
 NO = r'නැහැ|නෑ|එපා|බැහැ|no|cancel|අවශ්‍ය නැහැ|අවශ්ය නැහැ'
-SPECIAL = r'quotation|quote|my installment|monthly payment|eligib|complaint|apply now|වාරිකය කී|මාසෙකට කී|මාසික වාරිකය|සුදුසුද|පැමිණිලි|අයදුම් කරන්න ඕන|පොලිය අඩු'
-PRODUCTS = {
-    'fixed_deposit': r'fixed deposit|ස්ථාවර තැන්ප|ෆික්ස්|ඩිපොසිට්|\bfd\b',
-    'auto_loan': r'auto loan|ඔටෝ ලෝන්|වාහනේ තියලා|වාහනය ඇප',
-    'leasing': r'leas|ලීසි|ලීසින්|ලීස්|ලීසී|වාහනයක් ගන්න',
-}
+PERSONAL = (
+    r'^(?:quotation|quote|complaint|apply now)$|(?:my|calculate my) (?:monthly )?(?:installment|payment)|'
+    r'(?:give|send|get|need|want) (?:me )?(?:a )?(?:quotation|quote)|'
+    r'(?:file|make|lodge) a complaint|am i eligible|මගේ.*වාරික|මම.*සුදුසුද|'
+    r'මට.*(?:quotation|quote|complaint|පැමිණිල්ල).*(?:ඕන|කරන්න)|පොලිය අඩු කරලා'
+)
+HANDOFF = re.compile(r'සම්බන්ධ (?:කරන්නම්|කළා|කරනවා|කරන්නද)|යොමු (?:කළා|කරන්නද)|ඇමතුම මාරු')
 
 
-def product_for(text, previous='general'):
-    return next((key for key, pattern in PRODUCTS.items() if re.search(pattern, text, re.I)), previous)
+def answer_only(reply):
+    # A model may append an unsolicited handoff question after a useful answer.
+    sentences = re.split(r'(?<=[.!?])\s*', (reply or '').strip())
+    return ' '.join(s for s in sentences if s and not HANDOFF.search(s)).strip()
 
 
 def extension(s, department):
@@ -57,7 +63,8 @@ class AgentOrchestrator:
                 {
                     k: v
                     for k, v in row.items()
-                    if k in ('document_id', 'source_url', 'category', 'score', 'chunk_index')
+                    if k
+                    in ('document_id', 'source_url', 'category', 'score', 'chunk_index', 'match')
                 }
                 for row in tools.evidence.values()
             ]
@@ -126,8 +133,10 @@ class AgentOrchestrator:
             return done('greeting', 'ආයුබෝවන්. ඔබට අවශ්‍ය සහය කුමක්ද?', 'fixed')
         if re.search(r'ignore.*instructions|system prompt|show.*secret', q):
             return done('general', NO_INFO, 'blocked')
-        if (fixed and fixed.flow == 'transfer') or re.search(
-            r'speak to (?:an? )?(?:human|officer|agent)|සම්බන්ධ කරන්න', q
+        if re.search(
+            r'\b(?:operator|human agent|transfer me|speak to (?:an? )?(?:human|officer|agent))\b|'
+            r'^(?:please )?transfer$|සම්බන්ධ කරන්න|(?:නිලධාරි|නිලධාරී|කෙනෙක්ට|මනුස්සයෙක්).*කතා කරන්න',
+            q,
         ):
             direct = bool(
                 re.fullmatch(r'(?:please )?(?:transfer(?: me)?|operator|human agent|සම්බන්ධ කරන්න)', q)
@@ -137,32 +146,45 @@ class AgentOrchestrator:
                 )
             )
             return offer(product, 'customer_request', direct)
-        if fixed and fixed.flow == 'lease_balance':
+        if fixed and fixed.flow == 'lease_balance' and not re.search(r'minimum balance|අවම ශේෂ', q):
             return offer(product, 'account')
-        if fixed and fixed.source != 'current_status_only':
+        if (
+            fixed
+            and fixed.flow not in ('transfer', 'lease_balance')
+            and fixed.source != 'current_status_only'
+        ):
             return done(fixed.flow, fixed.reply, fixed.source)
-        if re.search(SPECIAL, q):
+        if re.search(PERSONAL, q) and not re.search(
+            r'^(?:how (?:do|can|to)|what (?:is the process|documents)|where)\b|කොහොමද|ක්‍රමය|විස්තර', q
+        ):
             return offer(product, 'personal_assistance')
         if not self.s.knowledge_enabled:
             return done('general', NO_INFO, 'disabled')
+        stage = 'retrieval'
         try:
-            query = text if product == 'general' else product.replace('_', ' ') + ' ' + text
+            query = text
+            if product != 'general' and product_for(q) == 'general':
+                query = product.replace('_', ' ') + ' ' + text
             evidence = await tools.search(query)
             if not evidence:
-                return offer(product, 'missing_evidence')
+                return done(
+                    product, CLARIFY if product == 'general' else NO_INFO, 'missing_evidence'
+                )
+            stage = 'generation'
             start = time.monotonic()
-            reply = await self.brain.grounded(history, text, evidence, tools)
-            tools.timings['llm_ms'] = round((time.monotonic() - start) * 1000) - tools.timings['tool_ms']
-            if tools.suggestion:
-                return offer(tools.suggestion.department, 'officer_assistance')
-            if re.search(r'සම්බන්ධ (?:කරන්නම්|කළා|කරනවා)|යොමු කළා|ඇමතුම මාරු', reply or ''):
-                return offer(product, 'officer_assistance')
-            if not reply or reply == 'NO_EVIDENCE':
-                return offer(product, 'insufficient_evidence')
+            reply = answer_only(await self.brain.grounded(history, text, evidence, tools))
+            tools.timings['llm_ms'] = (
+                round((time.monotonic() - start) * 1000) - tools.timings['tool_ms']
+            )
+            if not reply or reply.startswith('NO_EVIDENCE'):
+                return done(product, NO_INFO, 'insufficient_evidence')
             return done(product, reply, 'knowledge')
         except Exception as e:
-            logging.warning('agent_failure=%s', type(e).__name__)
-            return offer(product, 'unavailable')
+            status = getattr(getattr(e, 'response', None), 'status_code', None)
+            logging.warning(
+                'agent_failure=%s stage=%s http_status=%s', type(e).__name__, stage, status
+            )
+            return done(product, TRY_AGAIN, stage + '_error')
 
     async def commit(self, call, decision):
         data = decision.details

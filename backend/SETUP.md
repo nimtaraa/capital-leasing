@@ -69,12 +69,40 @@ Leave your normal feature flags unchanged. The regular server on port 8000 and c
 
 The crawler visits permitted official public URLs only, checks robots rules, pins public destinations and rechecks redirects. It processes readable HTML and text PDFs. Image-only documents, some encoded URLs, large reports and JS-only pages may need manual handling. Check failed_sources in the job report. A successful crawl does not guarantee full site coverage. Confirm permission to reuse and send reviewed information to the embedding provider before importing.
 
-1. Leave knowledge and transfer flags off. With the database configured, open http://127.0.0.1:8000/test on a trusted machine. Expand the review area, enter the admin key, select ingest once, then jobs. The same operations are available from the CLI below. Use one ingestion method at a time.
-2. Inspect sources and documents. List APIs accept offset in increments of 50. Preview a document by ID. Check official source, effective dates, numeric conflict warnings, phone numbers, tables and exceptions. Compare with the Key Fact Document. Numeric comparisons are heuristic and limited to recent sources. Verify the current version with company staff. Reject outdated reports.
-3. Supply a reviewer name, a category, a concise approved summary and a local expiry date. Only the approved summary is embedded. Use clear headings starting with # and retain relevant PDF page references. Include Sinhala terms and common spoken alternatives. Review extracts for instructions or misleading claims. Never approve full reports indiscriminately.
-4. Use finance_leasing, auto_loans, fixed_deposits, required_documents, branch_locations and contact_details for the corresponding pages. For branches, supply a JSON array with branch_name, sinhala_name, district, address, phone_numbers, email and opening_hours. Use verified spellings. Branches are published with their parent document and expire with it.
-5. Verify conflicts and select Approve and embed. Approval calls the embedding provider. The database switches active versions only after all vectors for that document succeed. This implementation caps fixed deposit and rate-sensitive approvals at seven days and others at ninety days. Shorten these periods to match official validity. These defaults are technical safeguards, not company policy.
-6. Set KNOWLEDGE_ENABLED=true and restart after approving at least one document. Test the search form before making calls. Set DEBUG_AGENT_RESPONSES=true during local evaluation to see source IDs, scores, token counts and timings with the admin key. Disable debug afterward.
+### Start the dashboard on Windows
+
+From PowerShell in the backend folder, use the existing virtual environment and configured database. Stop the previous Uvicorn process with Ctrl+C before restarting.
+
+~~~powershell
+$py = '.\.venv\Scripts\python.exe'
+docker compose up -d db
+docker compose ps
+& $py -m alembic current
+& $py -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+~~~
+
+The dashboard uses the existing revision `001`. It stores expiry choices and failed approval drafts in document metadata. A missing expiry alone never publishes a document. Use the migration instructions above for a new database.
+
+1. Open [Knowledge](http://127.0.0.1:8000/test) and connect with ADMIN_API_KEY. The key stays in page memory until sign-out or reload. Test chat also works without connecting. Use fictional caller details.
+2. If the documents are already present, skip import. Otherwise use **Website import and maintenance → Ingest**, check **Jobs** and refresh after it finishes. Use only one ingestion method at a time.
+3. Set your reviewer name and validity. **Preview** opens the extracted text, detected category and warnings. Edit the text if necessary. The exact reviewed draft goes to Gemini for embedding. Structured branch records are optional under **Advanced settings**. Without them the page remains searchable as text. Check dates, conflicting figures, contact details and source quality before approval.
+4. Use **Quick Approve & Embed** in the preview, or select rows and choose **Approve Selected**. **Select All** adds filtered results to the selection. Selections persist across filters. **Approve All Eligible** uses the current filter and excludes flagged, failed and already processed rows. Review the confirmation list and actual expiry for each document. Confirm once. Use **Reject Selected** to reject pending documents. Each batch supports up to 1,000 IDs.
+5. The server processes documents one at a time. Each successful document replaces its previous version only after all embeddings are available. The progress panel shows results and the page refreshes readiness. Retry transient failures using **Retry Failed**, which uses saved drafts and original duration choices for matching failed rows. Jobs run in one process. Restarting clears the progress display. Completed approvals and saved failures persist. After an interruption refresh the list and review any remaining pending rows again.
+6. If KNOWLEDGE_ENABLED is false, set it to true and restart after your first approval. Otherwise newly approved content is searchable immediately. Try **Test knowledge search** with a question about the approved text, then **Test chat**. Search, approval and live chat may incur Gemini costs. The [readiness check](http://127.0.0.1:8000/health/ready) explains missing dependencies without calling Gemini.
+
+### Validity and renewal
+
+The following optional settings can be added to backend/.env. Restart after editing. Omitting them uses the defaults below.
+
+~~~dotenv
+KNOWLEDGE_EXPIRY_DAYS=365
+KNOWLEDGE_SENSITIVE_DAYS=7
+KNOWLEDGE_REVIEWER=Admin
+~~~
+
+Choose Default, 1, 2, 3 or 5 calendar years, or **Never expires** for evergreen content. Default accepts 1–1825 days. The shorter 1–7 day limit overrides all presets for fixed deposits and detected sensitive financial terms. Detection uses category and text heuristics. Verify actual validity and review the date in the confirmation before publishing. To extend or change validity for unchanged approved content, select current versions and use **Renew expiry**. This reuses the existing vectors, including for approved documents whose date has passed. For changed content, review the new version instead.
+
+### CLI
 
 CLI equivalents from another shell in backend follow. Set $py there as above. Replace 1 with an actual document ID.
 
@@ -87,7 +115,7 @@ CLI equivalents from another shell in backend follow. Set $py there as above. Re
 & $py -m app.knowledge.cli evaluate
 ~~~
 
-The approval file requires an actual reviewer and a future ISO timestamp with timezone. Replace every placeholder.
+Use a reviewer name and set conflicts_checked to true only after review. Category, approved_text, branches and expires are optional. Instead of expires you may use period with a string value of default, 1, 2, 3, 5 or never. Replace every placeholder.
 
 ~~~json
 {
@@ -102,13 +130,13 @@ The approval file requires an actual reviewer and a future ISO timestamp with ti
 
 ## 4. Test and maintain knowledge
 
-The shared agent uses fixed responses first, then exact branch matches or embedding search and keyword reranking. Gemini receives approved evidence with conversation history. The two tools are search_knowledge and transfer_to_human. Missing evidence triggers an offer or a safe fallback. Internal sources show retrieved context, not proof of every generated statement. Check spoken numbers and handoffs with a Sinhala speaker before deployment.
+For general questions the agent combines exact branch matches, bilingual topic matching and embedding search. Recognized topics can retrieve current approved passages even below the vector cutoff. Gemini can search again for additional evidence. Explicit handoff requests and personal assistance use the separate consent flow. Missing evidence leads to clarification or an acknowledgement. A retrieval_error or generation_error indicates an outage or configuration issue. Check the backend log for the stage and HTTP status. Check spoken numbers and handoffs with a Sinhala speaker before deployment.
 
 Use the evaluation file in app/knowledge for Sinhala and mixed-language retrieval. The CLI measures category hits in the top K and abstention on missing cases. Transfer and follow-up cases require conversational tests. Tune KNOWLEDGE_MIN_SCORE and KNOWLEDGE_TOP_K with reviewed results. The default 0.65 is provisional. Chunk sizes use word counts as a token estimate. No production accuracy or latency has been established.
 
 For provider errors check the key, model access, rate limits and TOOL_TIMEOUT_SECONDS. A 503 on readiness can indicate missing credentials, an uninitialized schema, unavailable destinations or no active embeddings. Use a new session when testing a product change. Keep demo leases disabled.
 
-Use ingest again for incremental changes. For scheduling, set KNOWLEDGE_REFRESH_ENABLED=true and schedule the CLI refresh command in Windows Task Scheduler or cron with backend as its working directory. This flag alone does not create a schedule. Refresh stages changes pending approval. Use POST /admin/knowledge/documents/{id}/revise to renew an unchanged source, then approve the new ID. Archive withdrawn information promptly. Background jobs run in-process. Check job records after restarts and rerun interrupted work.
+Use ingest again for incremental changes. For scheduling, set KNOWLEDGE_REFRESH_ENABLED=true and schedule the CLI refresh command in Windows Task Scheduler or cron with backend as its working directory. This flag alone does not create a schedule. Refresh stages changes pending approval. Use Renew expiry for unchanged sources. Use POST /admin/knowledge/documents/{id}/revise for a fresh review and edits. Archive withdrawn information promptly. Background jobs run in-process. Check job records after restarts and rerun interrupted work.
 
 To change embedding models, keep the live server on the old model while a CLI process uses the new 768-dimensional model and runs reindex. Verify retrieval before switching the server. Old model vectors remain available. Keep approvals paused during the switch. Run the CLI purge command on a schedule for CONVERSATION_RETENTION_DAYS. Live history is bounded in memory and expires via SESSION_TTL_SECONDS. Transcript tables are reserved for future use. Transfer metadata is persisted. Apply a separate file retention policy to audio.
 

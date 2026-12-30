@@ -11,55 +11,89 @@ textarea,input{display:block;width:100%;margin:5px 0 14px}textarea{resize:vertic
 button[type=submit]{background:#006452;color:white;padding:11px 22px}article{overflow-wrap:anywhere}article p{color:#123631;font-size:18px}
 label{font-size:14px;font-weight:600}#examples button{margin:3px}strong{color:#006452}.fail{color:#a43a23}
 </style>
-<main><header><div><small>CAPITAL LEASING / SINHALA</small><h1>Test a conversation</h1></div>
+<main>
+<!-- admin-start -->
+<link rel="stylesheet" href="/test/knowledge.css">
+<header class="mast">
+ <div class="brand"><span class="mark">CL</span> Capital Leasing</div>
+ <nav><button id="libraryTab" aria-pressed="true">Knowledge</button><button id="chatTab" aria-pressed="false">Test chat</button></nav>
+ <button id="logout" hidden>Sign out</button>
+</header>
+<section id="library">
+ <div id="intro">
+  <div class="eyebrow">Voice agent / Administration</div>
+  <h1>Knowledge base</h1>
+  <p>Review what the Sinhala receptionist can use to answer callers.</p>
+  <form id="login">
+   <label for="key">Admin key</label>
+   <div class="row"><input type="password" id="key" required autocomplete="off" placeholder="Enter your admin key"><button type="submit">Connect</button></div>
+   <small>Use ADMIN_API_KEY from the backend configuration. The key stays in this tab.</small>
+  </form>
+ </div>
+ <p role="alert" class="fail" id="error"></p>
+ <div id="workspace" hidden>
+  <div class="row"><div><div class="eyebrow">Knowledge base</div><h1>Documents</h1></div>
+  <div class="row"><span id="health" role="status"></span><button id="reload">Refresh</button></div></div>
+  <p id="healthNote"></p>
+  <div id="metrics"></div>
+  <section class="panel" id="job" hidden aria-live="polite">
+   <div class="row"><b id="jobTitle"></b><span id="jobCounts"></span></div><progress id="bar"></progress>
+   <details><summary>Document results</summary><div id="jobResults"></div></details>
+  </section>
+  <section class="panel">
+    <div class="filters">
+     <input type="search" id="filter" aria-label="Search documents" placeholder="Search by title, ID, category or URL">
+     <select id="state" aria-label="Status"><option value="">All statuses</option><option value="pending_review">Pending</option><option value="eligible">Eligible</option><option value="warning">Needs review</option><option value="approved">Approved</option><option value="expired">Expired</option><option value="failed">Failed</option><option value="rejected">Rejected</option><option value="archived">Archived</option></select>
+     <label>Reviewer<input id="reviewer" maxlength="80"></label>
+     <label>Validity<select id="period"><option value="default">Default</option><option value="1">1 year</option><option value="2">2 years</option><option value="3">3 years</option><option value="5">5 years</option><option value="never">Never expires</option></select></label>
+    </div>
+    <small id="policy"></small>
+    <div class="actions"><button id="selectAll">Select All</button><button id="clear">Clear</button><b id="selected"></b>
+    <button id="approve" class="primary">Approve Selected</button><button id="all">Approve All Eligible</button>
+    <button id="renew">Renew expiry</button><button id="reject" class="danger">Reject Selected</button><button id="retry">Retry Failed</button></div>
+    <div class="scroll"><table>
+     <thead><tr><th><input id="toggle" type="checkbox" aria-label="Select all matching"></th><th>Document</th><th>Category</th><th>Status</th><th>Embedded</th><th>Expires</th><th>Review</th></tr></thead>
+     <tbody id="docs"></tbody>
+    </table></div>
+    <small id="matches"></small>
+  </section>
+  <section class="panel">
+   <h2>Test knowledge search</h2>
+   <form id="finder" class="row"><input id="query" aria-label="Search approved content" required maxlength="1200" placeholder="Ask a question in Sinhala or English"><button type="submit">Search</button></form>
+   <div id="hits" role="status"></div>
+  </section>
+  <details class="panel"><summary>Website import and maintenance</summary><div id="controls" class="actions"></div><pre id="output"></pre></details>
+ </div>
+ <dialog id="preview">
+  <div class="row"><h2 id="title"></h2><button data-close>Close</button></div>
+  <p id="url"></p><p class="warn" id="warnings"></p>
+  <label>Category<input id="category"></label>
+  <label>Document text<textarea rows="11" id="draft"></textarea></label>
+  <details id="advanced"><summary>Advanced settings</summary><label>Verified branches (optional JSON array)<textarea id="branches"></textarea></label></details>
+  <label>Validity<select id="singlePeriod"></select></label>
+  <p class="fail" role="alert"></p><button id="quick" class="primary">Quick Approve &amp; Embed</button>
+ </dialog>
+ <dialog id="confirmBox">
+  <h2 id="questionTitle"></h2><p id="confirmText"></p>
+  <div id="plan"></div><p id="disclosure"></p>
+  <p class="fail" role="alert"></p>
+  <div class="row"><button data-close>Cancel</button><button id="confirm" class="primary">Confirm</button></div>
+ </dialog>
+</section>
+<script defer src="/test/knowledge.js"></script>
+<!-- admin-end -->
+<section id="chat"><header><div><small>CAPITAL LEASING / SINHALA</small><h1>Test a conversation</h1></div>
 <button id="reset">New conversation</button></header>
 <p>Try a sample or type your own question. General questions go to Gemini when configured. Use fictional details.</p>
-<details><summary>Officer simulation and knowledge review</summary>
-<p>Use only on localhost or HTTPS. Transfers on this page are simulated.</p>
-<label>Admin key<input id="key" type="password" autocomplete="off"></label>
-<div class="row" id="controls"></div>
-<label>Search approved content<input id="search"></label><button id="find">Search</button>
-<label>Document ID<input id="doc" type="number" min="1"></label>
-<button id="preview">Preview</button> <button id="reject">Reject</button>
-<pre id="output" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-<label>Reviewer<input id="reviewer"></label><label>Category<input id="category"></label>
-<label>Approved summary only<textarea id="approved"></textarea></label>
-<label>Expiry in local time<input type="datetime-local" id="expiry"></label>
-<label>Verified branch records as JSON<textarea id="branches">[]</textarea></label>
-<label><input style="display:inline;width:auto" type="checkbox" id="checked"> I checked dates, fees, terms and conflicts</label>
-<button id="approve">Approve and embed</button></details>
 <div id="examples"></div>
 <form><label for="question">Caller message</label><textarea id="question" rows="2" required maxlength="1000" placeholder="කාර්යාලය දැන් විවෘතද?"></textarea>
 <label for="expected">Expected reply (optional, exact match)</label><input id="expected" lang="si">
 <div class="row"><select aria-label="Expected flow" id="flow"><option value="">Any flow</option></select><button type="submit">Test message</button></div></form>
-<div role="status" id="status"></div><section id="results"></section></main>
+<div role="status" id="status"></div><section id="results"></section></section></main>
 <script>
-const el=id=>document.getElementById(id), form=document.querySelector('form');
-let session=crypto.randomUUID();
-const headers=()=>({'Content-Type':'application/json','X-Admin-Key':el('key').value});
-let previewId=null;
-async function admin(path,method='GET',body){
- const out=el('output');out.textContent='Working…';
- try{
- const r=await fetch('/admin/knowledge/'+path,{method,headers:headers(),body:JSON.stringify(body)});
- const data=await r.json();out.textContent=JSON.stringify(data,null,2);
- if(r.ok&&method==='GET'&&path.startsWith('documents/')){
- previewId=data.id;el('category').value=data.category;el('approved').value='';el('checked').checked=false;el('branches').value='[]'
- }
- }catch{out.textContent='Request failed. Check database and provider setup.'}
-}
-for(const path of ['documents','jobs','stats','sources','ingest','refresh','reindex']){
- const b=document.createElement('button');b.textContent=path;b.onclick=()=>admin(path,['ingest','refresh','reindex'].includes(path)?'POST':'GET');el('controls').append(b)
-}
-el('find').onclick=()=>admin('search','POST',{query:el('search').value});
-el('preview').onclick=()=>admin('documents/'+Number(el('doc').value));
-el('reject').onclick=()=>{if(confirm('Reject this document?')) admin('documents/'+Number(el('doc').value)+'/reject','POST')};
-el('approve').onclick=()=>{
- if(!previewId||previewId!==Number(el('doc').value)||!el('checked').checked)return alert('Preview and verify the document first.');
- try{admin('documents/'+previewId+'/approve','POST',{reviewer:el('reviewer').value,category:el('category').value,
- approved_text:el('approved').value,branches:JSON.parse(el('branches').value),expires:new Date(el('expiry').value).toISOString(),conflicts_checked:true})}
- catch{alert('Check expiry and branch JSON.')}
-};
+const el=id=>document.getElementById(id), form=document.querySelector('#chat form');
+let session=crypto.randomUUID(), adminKey='';
+const headers=()=>({'Content-Type':'application/json',...(adminKey?{'X-Admin-Key':adminKey}:{})});
 const samples=[
  ['greeting','ආයුබෝවන්'],['office_status','කාර්යාලය දැන් විවෘතද?'],
  ['lease_balance','මගේ ලීසිං ශේෂය කීයද?'],['transfer','මට නිලධාරියෙකුට කතා කරන්න ඕනේ'],
@@ -71,7 +105,7 @@ for(const [flow,text] of samples){
  b.onclick=()=>{el('question').value=text;el('flow').value=flow;el('expected').value='';el('question').focus()};
  el('examples').append(b);
 }
-function busy(value){document.querySelectorAll('button,textarea,input,select').forEach(n=>n.disabled=value)}
+function busy(value){el('chat').querySelectorAll('button,textarea,input,select').forEach(n=>n.disabled=value)}
 el('reset').onclick=async()=>{
  busy(true);
  try{const r=await fetch('/calls/text/'+session,{method:'DELETE'});if(!r.ok)throw Error();
@@ -83,7 +117,7 @@ form.onsubmit=async e=>{
  if(!text)return;
  busy(true);el('status').textContent='Checking…';
  try{
- const r=await fetch(el('key').value?'/agent/chat':'/calls/text',{method:'POST',headers:headers(),body:JSON.stringify({session,text})});
+ const r=await fetch(adminKey?'/agent/chat':'/calls/text',{method:'POST',headers:headers(),body:JSON.stringify({session,text})});
  if(!r.ok)throw Error('Request failed ('+r.status+')');
  const a=await r.json(), card=document.createElement('article');
  function line(tag,value,fail=false){const n=document.createElement(tag);n.textContent=value;if(fail)n.className='fail';card.append(n)}

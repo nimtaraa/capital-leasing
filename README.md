@@ -34,7 +34,7 @@ Run the backend from the backend directory. On Windows with the installed virtua
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000/test and choose a sample or type Sinhala. Select the expected
+Open http://127.0.0.1:8000/test and choose Test chat, then choose a sample or type Sinhala. The Knowledge tab supports single approval, bulk processing and expiry renewal. See [the approval guide](backend/SETUP.md#start-the-dashboard-on-windows). Select the expected
 flow and optionally paste an approved reply for exact comparison. A matching flow alone
 does not establish factual accuracy. New conversation clears the manual history.
 The page posts JSON to `/calls/text` with `session` and `text`. Manual sessions have
@@ -82,7 +82,7 @@ If speech/Gemini fails or the turn times out, a previously generated fallback is
 returned. Without that cached file, `/turn` returns `EMPTY`, preserving the current
 Lua two-miss behavior. The legacy endpoint never initiates transfers.
 
-The API is intended for localhost only and does not implement authentication.
+The API is intended for localhost. Administration requires X-Admin-Key. The legacy and typed routes assume a trusted machine.
 Keep it bound to loopback; do not expose demo or call APIs publicly.
 
 ## Endpoints

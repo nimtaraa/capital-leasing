@@ -77,7 +77,9 @@ class GeminiBrainProvider:
                 'systemInstruction': {'parts': [{'text': self.prompt + ' Evidence mode.'}]},
             }
             if step < s.max_tool_rounds:
-                payload['tools'] = [{'functionDeclarations': declarations()}]
+                # Handoff and consent are handled before a knowledge question reaches Gemini.
+                search = [tool for tool in declarations() if tool['name'] == 'search_knowledge']
+                payload['tools'] = [{'functionDeclarations': search}]
             response = await self.client.post(
                 f'https://generativelanguage.googleapis.com/v1beta/models/{s.gemini_model}:generateContent',
                 headers={'x-goog-api-key': s.gemini_api_key},
@@ -117,7 +119,5 @@ class GeminiBrainProvider:
                     seen.add(cid)
                     result['id'] = cid
                 results.append({'functionResponse': result})
-            if tools.suggestion:
-                return ''
             contents.append({'role': 'user', 'parts': results})
         raise ProviderError('Tool limit')

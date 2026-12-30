@@ -19,6 +19,16 @@ async def test_page():
     return FileResponse(FilePath(__file__).with_name('test.html'))
 
 
+@router.get('/test/knowledge.js', include_in_schema=False)
+async def knowledge_script():
+    return FileResponse(FilePath(__file__).with_name('knowledge.js'), media_type='text/javascript')
+
+
+@router.get('/test/knowledge.css', include_in_schema=False)
+async def knowledge_styles():
+    return FileResponse(FilePath(__file__).with_name('knowledge.css'), media_type='text/css')
+
+
 @router.post('/calls/text', response_model_exclude_none=True)
 async def text_turn(payload: TextTurnRequest, services: ServiceDependency) -> Decision:
     try:

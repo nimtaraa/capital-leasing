@@ -3,10 +3,20 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.api.access import admin, callback
+from app.knowledge.approvals import (
+    Batch,
+    failure,
+    plan,
+    run_batch,
+    summary,
+)
+from app.knowledge.approvals import documents as load_documents
 from app.knowledge.service import LIVE, Knowledge, Review
+from app.knowledge.validity import extracted
 from app.schemas.calls import TextTurnRequest
 from app.tools.registry import Search
 
@@ -39,34 +49,44 @@ async def live():
 
 @router.get('/health/ready')
 async def ready(request: Request):
-    state = request.app.state
-    k = state.knowledge
-    try:
-        if k.s.knowledge_enabled or k.s.human_transfer_enabled:
-            await k.db.rows('SELECT id FROM transfer_requests LIMIT 0')
-        if k.s.knowledge_enabled:
-            if (
-                not k.s.gemini_api_key
-                or not k.s.gemini_model
-                or not await k.db.rows(
+    k = request.app.state.knowledge
+    problems = []
+    if k.s.knowledge_enabled or k.s.human_transfer_enabled:
+        if not k.db:
+            problems.append('Set DATABASE_URL and restart the server.')
+        else:
+            try:
+                await k.db.rows('SELECT id FROM transfer_requests LIMIT 0')
+                if k.s.knowledge_enabled and not await k.db.rows(
                     f'SELECT c.id FROM knowledge_chunks c JOIN knowledge_documents d ON d.id=c.document_id WHERE {LIVE} AND c.embedding_model=:m LIMIT 1',
                     m=k.s.embedding_model,
+                ):
+                    problems.append(
+                        'No active embeddings for this model. Approve, renew or reindex a document.'
+                    )
+            except Exception:  # noqa: BLE001 - return a sanitized readiness failure for all DB drivers
+                problems.append(
+                    'Cannot read the database. Check PostgreSQL, DATABASE_URL and Alembic migrations.'
                 )
-            ):
-                raise ValueError()
-        if k.s.human_transfer_enabled:
-            from app.agent.orchestrator import extension
+    if k.s.knowledge_enabled and not (k.s.gemini_api_key and k.s.gemini_model):
+        problems.append('Set GEMINI_API_KEY and GEMINI_MODEL and restart.')
+    if k.s.human_transfer_enabled:
+        from app.agent.orchestrator import extension
 
-            if (
-                not k.s.internal_api_key
-                or not k.s.office_open
-                or not any(
-                    extension(k.s, x) for x in ('general', 'leasing', 'auto_loan', 'fixed_deposit')
-                )
-            ):
-                raise ValueError()
-    except Exception:
-        raise HTTPException(503, 'Agent dependencies unavailable') from None
+        if (
+            not k.s.internal_api_key
+            or not k.s.office_open
+            or not any(
+                extension(k.s, x) for x in ('general', 'leasing', 'auto_loan', 'fixed_deposit')
+            )
+        ):
+            problems.append(
+                'Configure the internal key, office hours and a valid transfer extension.'
+            )
+    if problems:
+        return JSONResponse(
+            {'status': 'unavailable', 'detail': ' '.join(problems)}, status_code=503
+        )
     return {'status': 'ready'}
 
 
@@ -85,17 +105,17 @@ async def chat(payload: TextTurnRequest, request: Request):
     start = perf_counter()
     d = await request.app.state.services.calls.process_text(payload.session, payload.text)
     data = d.details or {}
-    out = dict(
-        session_id=payload.session,
-        transcript=payload.text,
-        reply=d.reply,
-        intent=d.flow,
-        flow=d.flow,
-        source=d.source,
-        selected_product=data.get('state', {}).get('product'),
-        actions=data.get('actions', []),
-        knowledge_used=bool(data.get('sources')),
-    )
+    out = {
+        'session_id': payload.session,
+        'transcript': payload.text,
+        'reply': d.reply,
+        'intent': d.flow,
+        'flow': d.flow,
+        'source': d.source,
+        'selected_product': data.get('state', {}).get('product'),
+        'actions': data.get('actions', []),
+        'knowledge_used': bool(data.get('sources')),
+    }
     if request.app.state.settings.debug_agent_responses:
         out.update(
             sources=data.get('sources', []),
@@ -112,7 +132,9 @@ async def session(session_id: str, request: Request):
     from time import monotonic
 
     state = calls.agent.states.get('manual:' + session_id, {}) if calls.agent else {}
-    return state if state and monotonic() - state['last'] < calls.settings.session_ttl_seconds else {}
+    return (
+        state if state and monotonic() - state['last'] < calls.settings.session_ttl_seconds else {}
+    )
 
 
 @secure.delete('/agent/sessions/{session_id}', status_code=204)
@@ -127,6 +149,47 @@ async def sources(k: K, offset: Offset = 0):
     )
 
 
+@kb.get('/dashboard')
+async def dashboard(k: K):
+    try:
+        docs = [summary(d, k.s) for d in await load_documents(k)]
+    except Exception as exc:
+        raise HTTPException(503, 'Check PostgreSQL and apply the database migrations.') from exc
+    return {
+        'documents': docs,
+        'reviewer': k.s.knowledge_reviewer,
+        'days': k.s.knowledge_expiry_days,
+        'sensitive_days': k.s.knowledge_sensitive_days,
+        'enabled': k.s.knowledge_enabled,
+        'job': k.approval_job,
+    }
+
+
+@kb.post('/bulk-preview')
+async def preview(data: Batch, k: K):
+    report, _ = await plan(k, data)
+    return report
+
+
+@kb.post('/bulk-jobs', status_code=202)
+async def start_batch(data: Batch, k: K, tasks: BackgroundTasks):
+    if not data.confirmed:
+        raise HTTPException(422, 'Confirm the selected documents first.')
+    report, work = await plan(k, data)
+    if k.lock.locked() or (k.approval_job and k.approval_job['running']):
+        raise HTTPException(409, 'A knowledge job is running. Wait for it to finish.')
+    report['running'] = bool(work)
+    k.approval_job = report
+    if work:
+        tasks.add_task(run_batch, k, data, report, work)
+    return report
+
+
+@kb.get('/bulk-jobs/latest')
+async def latest_batch(k: K):
+    return k.approval_job
+
+
 @kb.get('/documents')
 async def documents(k: K, offset: Offset = 0):
     return await k.db.rows(
@@ -138,23 +201,25 @@ async def documents(k: K, offset: Offset = 0):
 
 @kb.get('/documents/{id}')
 async def document(id: int, k: K):
-    return one(
+    doc = one(
         await k.db.rows(
             """SELECT d.*,s.source_url FROM knowledge_documents d
           JOIN knowledge_sources s ON d.source_id=s.id WHERE d.id=:id""",
             id=id,
         )
     )
+    doc['draft'] = extracted(doc['clean_content'])
+    return doc
 
 
 @kb.post('/documents/{id}/approve')
 async def approve(id: int, review: Review, k: K):
     try:
-        return {'chunks': await k.index(id, review)}
-    except ValueError as exc:
-        raise HTTPException(
-            422, 'Review rejected. Check document status, text, conflicts and expiry.'
-        ) from exc
+        async with k.lock:
+            return {'chunks': await k.index(id, review)}
+    except Exception as exc:
+        status, message = failure(exc)
+        raise HTTPException(status, message) from exc
 
 
 @kb.post('/documents/{id}/reject')
@@ -183,7 +248,11 @@ async def archive(id: int, k: K):
 async def search(payload: Search, k: K):
     if not k.s.knowledge_enabled:
         raise HTTPException(503, 'Knowledge is disabled')
-    return await k.search(payload.query, payload.category)
+    try:
+        return await k.search(payload.query, payload.category)
+    except Exception as exc:
+        status, message = failure(exc)
+        raise HTTPException(status, message) from exc
 
 
 @kb.post('/ingest', status_code=202)
@@ -198,7 +267,9 @@ async def enqueue(request: Request, k: K, tasks: BackgroundTasks):
 
 @kb.get('/jobs')
 async def jobs(k: K, offset: Offset = 0):
-    return await k.db.rows('SELECT * FROM ingestion_jobs ORDER BY id DESC LIMIT 50 OFFSET :o', o=offset)
+    return await k.db.rows(
+        'SELECT * FROM ingestion_jobs ORDER BY id DESC LIMIT 50 OFFSET :o', o=offset
+    )
 
 
 @kb.get('/jobs/{id}')
@@ -216,7 +287,8 @@ async def stats(k: K):
 @secure.get('/admin/transfers')
 async def transfers(k: K, offset: Offset = 0):
     return await k.db.rows(
-        'SELECT * FROM transfer_requests ORDER BY requested_at DESC LIMIT 50 OFFSET :o', o=offset
+        'SELECT * FROM transfer_requests ORDER BY requested_at DESC LIMIT 50 OFFSET :o',
+        o=offset,
     )
 
 

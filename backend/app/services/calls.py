@@ -97,7 +97,7 @@ class CallService:
     async def process_text(self, session: str, text: str) -> Decision:
         call_id = 'manual:' + session
         text = text.strip()
-        if len(text) < 3 and not (self.agent and text.lower() in ('no', 'ok', 'හා', 'නෑ', 'hi')):
+        if len(text) < 3 and not (self.agent and text.lower() in ('no', 'ok', 'හා', 'නෑ', 'hi', 'fd')):
             return Decision('empty', '', 'too_short')
         try:
             async with asyncio.timeout(self.settings.turn_timeout_seconds):
@@ -128,7 +128,7 @@ class CallService:
                     text = await self.speech.listen(path)
                     timings['stt_ms'] = round((perf_counter() - stage) * 1000)
                     if len(text.strip()) < 3 and not (
-                        self.agent and text.strip().lower() in ('no', 'ok', 'හා', 'නෑ', 'hi')
+                        self.agent and text.strip().lower() in ('no', 'ok', 'හා', 'නෑ', 'hi', 'fd')
                     ):
                         return TurnResult(TurnStatus.EMPTY)
                     stage = perf_counter()
